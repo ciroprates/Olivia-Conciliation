@@ -81,7 +81,12 @@ func (c *Client) initTableIDs(sheetNames []string) error {
 }
 
 func (c *Client) FetchRows(sheetName string) ([][]interface{}, error) {
-	resp, err := c.srv.Spreadsheets.Values.Get(c.spreadsheetID, sheetName).Do()
+	var resp *sheets.ValueRange
+	err := retryTransient(defaultRetryAttempts, defaultRetryBackoff, func() error {
+		var e error
+		resp, e = c.srv.Spreadsheets.Values.Get(c.spreadsheetID, sheetName).Do()
+		return e
+	})
 	if err != nil {
 		return nil, fmt.Errorf("unable to retrieve data from sheet: %v", err)
 	}
@@ -104,7 +109,10 @@ func (c *Client) WriteCell(sheetName string, rowIndex int, colIndex int, value s
 		Values: [][]interface{}{{value}},
 	}
 
-	_, err := c.srv.Spreadsheets.Values.Update(c.spreadsheetID, rangeStr, val).ValueInputOption("RAW").Do()
+	err := retryTransient(defaultRetryAttempts, defaultRetryBackoff, func() error {
+		_, e := c.srv.Spreadsheets.Values.Update(c.spreadsheetID, rangeStr, val).ValueInputOption("RAW").Do()
+		return e
+	})
 	if err != nil {
 		return fmt.Errorf("unable to update data: %v", err)
 	}
@@ -142,7 +150,10 @@ func (c *Client) AppendRow(sheetName string, values []interface{}) error {
 		},
 	}
 
-	_, err := c.srv.Spreadsheets.BatchUpdate(c.spreadsheetID, req).Do()
+	err := retryTransient(defaultRetryAttempts, defaultRetryBackoff, func() error {
+		_, e := c.srv.Spreadsheets.BatchUpdate(c.spreadsheetID, req).Do()
+		return e
+	})
 	if err != nil {
 		return fmt.Errorf("unable to append row to sheet %q: %v", sheetName, err)
 	}
