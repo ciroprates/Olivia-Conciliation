@@ -145,19 +145,60 @@ jobs:
           NGINX_CONF_B64=$(base64 -w 0 nginx/nginx.conf)
           SETUP_SSL_B64=$(base64 -w 0 scripts/setup-ssl.sh)
 
-          # Busca o InstanceId dinamicamente pela tag (usando variáveis com fallback)
+          # Busca o InstanceId dinamicamente pela tag (usando variáveis com fallback).
+          # NÃO filtra por 'running': com o épico de redução de custo (#12) a instância
+          # pode estar parada e subir sob demanda. Excluímos apenas os estados
+          # irrecuperáveis (terminated/shutting-down). Ver #63.
           TAG_KEY="${{ vars.DEPLOY_TAG_KEY || 'Project' }}"
           TAG_VALUE="${{ vars.DEPLOY_TAG_VALUE || 'Olivia' }}"
 
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:$TAG_KEY,Values=$TAG_VALUE" "Name=instance-state-name,Values=running" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
+          read -r INSTANCE_ID INSTANCE_STATE <<< "$(aws ec2 describe-instances \
+            --filters "Name=tag:$TAG_KEY,Values=$TAG_VALUE" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query "Reservations[0].Instances[0].[InstanceId,State.Name]" \
+            --output text)"
 
           if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" == "None" ]; then
-            echo "Erro: Nenhuma instância rodando encontrada com a tag Project=Olivia"
+            echo "Erro: Nenhuma instância encontrada com a tag $TAG_KEY=$TAG_VALUE"
             exit 1
           fi
+
+          echo "Instância $INSTANCE_ID encontrada no estado '$INSTANCE_STATE'."
+
+          # Se estiver parando, espera parar de vez antes de poder ligar de novo.
+          if [ "$INSTANCE_STATE" == "stopping" ]; then
+            echo "Aguardando a instância terminar de parar..."
+            aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID"
+            INSTANCE_STATE="stopped"
+          fi
+
+          # Se não estiver rodando, liga e espera entrar em 'running'.
+          if [ "$INSTANCE_STATE" != "running" ]; then
+            echo "Instância está '$INSTANCE_STATE'; iniciando..."
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID" >/dev/null
+            echo "Aguardando a instância entrar em 'running'..."
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+            echo "Instância em 'running'."
+          fi
+
+          # 'running' não garante que o agente SSM já registrou; espera ficar Online
+          # antes do send-command (evita InvalidInstanceId numa instância recém-ligada).
+          echo "Aguardando o agente SSM ficar online..."
+          SSM_PING_TIMEOUT=180
+          SSM_PING_ELAPSED=0
+          SSM_PING_INTERVAL=10
+          until [ "$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+              --query "InstanceInformationList[0].PingStatus" \
+              --output text)" == "Online" ]; do
+            if [ "$SSM_PING_ELAPSED" -ge "$SSM_PING_TIMEOUT" ]; then
+              echo "Erro: timeout de ${SSM_PING_TIMEOUT}s aguardando o agente SSM ficar online."
+              exit 1
+            fi
+            sleep "$SSM_PING_INTERVAL"
+            SSM_PING_ELAPSED=$((SSM_PING_ELAPSED + SSM_PING_INTERVAL))
+            echo "Agente SSM ainda não online após ${SSM_PING_ELAPSED}s..."
+          done
+          echo "Agente SSM online."
 
           echo "Iniciando deploy via SSM na instância $INSTANCE_ID..."
 
