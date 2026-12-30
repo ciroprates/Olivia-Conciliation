@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +30,8 @@ type ProcessamentoClient struct {
 	AuditPath string // log append-only (JSON por linha)
 	SheetHOM  string
 
-	mu sync.Mutex
+	auditOnce sync.Once
+	audit     *auditLog
 }
 
 func (c *ProcessamentoClient) httpClient() *http.Client {
@@ -42,21 +42,8 @@ func (c *ProcessamentoClient) httpClient() *http.Client {
 }
 
 func (c *ProcessamentoClient) auditar(evento map[string]interface{}) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	evento["timestamp"] = time.Now().UTC().Format(time.RFC3339)
-	evento["origem"] = "agente-mcp"
-	linha, err := json.Marshal(evento)
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(c.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.Write(append(linha, '\n'))
-	return err
+	c.auditOnce.Do(func() { c.audit = &auditLog{path: c.AuditPath} })
+	return c.audit.registrar(evento)
 }
 
 type dispararArgs struct {

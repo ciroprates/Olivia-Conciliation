@@ -1,10 +1,13 @@
-// Package mcpserver expõe a Fase 1 (leitura) do servidor MCP de conciliação
-// da issue #74: tools de leitura sobre o service, resources com glossário e
-// esquema das abas, transporte stdio (agente local) e HTTP (consumidor
-// remoto na rede Docker, autenticado por X-Internal-Api-Key).
+// Package mcpserver expõe o servidor MCP de conciliação da issue #74: tools
+// de leitura da Fase 1 sobre o service, resources com glossário e esquema
+// das abas, transporte stdio (agente local) e HTTP (consumidor remoto na
+// rede Docker, autenticado por X-Internal-Api-Key). Processamento e as
+// tools de escrita da Fase 2 são opt-ins desligados por padrão
+// (MCP_ENABLE_PROCESSAMENTO / MCP_ENABLE_ESCRITA); sem eles o servidor é
+// somente-leitura.
 //
-// Guardrails da fase 1: nenhuma tool aceita rowIndex (toda referência é
-// IdParcela) e não existe caminho de escrita — nem tool, nem flag.
+// Guardrail estrutural: nenhuma tool aceita rowIndex — toda referência é
+// IdParcela, resolvido internamente.
 package mcpserver
 
 import (
@@ -29,11 +32,21 @@ type Server struct {
 	// processamento é nil por padrão: a Fase 1 é somente-leitura e a tool de
 	// Processamento só existe com opt-in explícito (ver processamento.go).
 	processamento *ProcessamentoClient
+	// escrita é nil por padrão: as tools da Fase 2 só existem com opt-in
+	// explícito (ver escrita.go).
+	escrita *Escrita
 }
 
 // WithProcessamento habilita disparar_processamento/status_processamento.
 func (s *Server) WithProcessamento(c *ProcessamentoClient) *Server {
 	s.processamento = c
+	return s
+}
+
+// WithEscrita habilita as tools de escrita da Fase 2 (categorizar,
+// conciliar, rejeitar, importar_nao_recorrente).
+func (s *Server) WithEscrita(e *Escrita) *Server {
+	s.escrita = e
 	return s
 }
 
@@ -80,6 +93,14 @@ func marshal(v interface{}) []byte {
 	return b
 }
 
+func (s *Server) instructions() string {
+	base := "Conciliação do Olivia via MCP. Toda referência é por IdParcela, nunca rowIndex. Par ambíguo (ambiguo=true / necessitaRevisao=true) vai para revisão humana; '1 candidata' não é match único nem autorização de escrita."
+	if s.escrita == nil {
+		return base + " Servidor somente-leitura (Fase 1): nenhuma tool de escrita está habilitada."
+	}
+	return base + " Tools de escrita (Fase 2) habilitadas: toda escrita começa em dry-run (sem confirmado=true devolve a proposta com propostaId) e só executa com confirmado=true + proposta_id do dry-run aprovado pelo usuário."
+}
+
 func (s *Server) dispatch(method string, params json.RawMessage) (interface{}, *rpcError) {
 	switch method {
 	case "initialize":
@@ -87,7 +108,7 @@ func (s *Server) dispatch(method string, params json.RawMessage) (interface{}, *
 			"protocolVersion": protocolVersion,
 			"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}, "resources": map[string]interface{}{}},
 			"serverInfo":      map[string]interface{}{"name": "olivia-conciliacao", "version": "0.1.0"},
-			"instructions":    "Fase 1 (somente leitura) da conciliação do Olivia. Toda referência é por IdParcela, nunca rowIndex. Par ambíguo (ambiguo=true / necessitaRevisao=true) vai para revisão humana no console; não tente resolver por conta própria.",
+			"instructions":    s.instructions(),
 		}, nil
 	case "ping":
 		return map[string]interface{}{}, nil
@@ -95,6 +116,9 @@ func (s *Server) dispatch(method string, params json.RawMessage) (interface{}, *
 		tools := toolDefinitions()
 		if s.processamento != nil {
 			tools = append(tools, processamentoToolDefinitions()...)
+		}
+		if s.escrita != nil {
+			tools = append(tools, escritaToolDefinitions()...)
 		}
 		return map[string]interface{}{"tools": tools}, nil
 	case "tools/call":
@@ -287,6 +311,42 @@ func (s *Server) callTool(params json.RawMessage) (interface{}, *rpcError) {
 			return toolError(err)
 		}
 		res, err := s.processamento.status(args.ExecutionID)
+		if err != nil {
+			return toolError(err)
+		}
+		return toolResult(res)
+	case "categorizar", "conciliar", "rejeitar", "importar_nao_recorrente":
+		if s.escrita == nil {
+			return nil, &rpcError{Code: -32602, Message: "tools de escrita desabilitadas (MCP_ENABLE_ESCRITA): servidor somente-leitura"}
+		}
+		var res interface{}
+		var err error
+		switch call.Name {
+		case "categorizar":
+			var args categorizarArgs
+			if len(call.Arguments) > 0 {
+				err = json.Unmarshal(call.Arguments, &args)
+			}
+			if err == nil {
+				res, err = s.escrita.categorizar(args)
+			}
+		case "conciliar":
+			var args conciliarArgs
+			if len(call.Arguments) > 0 {
+				err = json.Unmarshal(call.Arguments, &args)
+			}
+			if err == nil {
+				res, err = s.escrita.conciliar(args)
+			}
+		default: // rejeitar, importar_nao_recorrente
+			var args moverArgs
+			if len(call.Arguments) > 0 {
+				err = json.Unmarshal(call.Arguments, &args)
+			}
+			if err == nil {
+				res, err = s.escrita.mover(call.Name, args)
+			}
+		}
 		if err != nil {
 			return toolError(err)
 		}
