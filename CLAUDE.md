@@ -74,6 +74,9 @@ backend/
   handlers/auth.go     # Login, Logout, Verify, AuthMiddleware (JWT + CSRF)
   handlers/api.go      # Handlers REST para conciliação e operações da DIF
   service/conciliation.go  # Lógica de negócio: matching, aceitar, rejeitar, mover linhas
+  service/mcp_read.go      # Leituras do MCP fase 1 (#74): pendências, candidatas, resumo — só IdParcela, sem escrita
+  mcpserver/server.go      # Servidor MCP (JSON-RPC): tools/resources, HTTP /mcp com X-Internal-Api-Key, stdio
+  cmd/olivia-mcp/main.go   # Binário MCP stdio para agente local
 ```
 
 ### Modelo da planilha

@@ -10,6 +10,7 @@ import (
 
 	"olivia-conciliation/backend/config"
 	"olivia-conciliation/backend/handlers"
+	"olivia-conciliation/backend/mcpserver"
 	"olivia-conciliation/backend/service"
 	"olivia-conciliation/backend/sheets"
 
@@ -107,6 +108,14 @@ func main() {
 
 	// Mount protected routes with AuthMiddleware
 	mux.Handle("/api/", h.AuthMiddleware(protectedMux))
+
+	// Servidor MCP fase 1, somente leitura (#74). Autenticação própria por
+	// X-Internal-Api-Key (não o JWT de browser); sem INTERNAL_API_KEY o
+	// endpoint responde 503. Não expor no nginx: só rede Docker.
+	mcp := mcpserver.New(svc, map[string]string{
+		"HOM": cfg.SheetHOM, "DIF": cfg.SheetDIF, "ES": cfg.SheetES, "REJ": cfg.SheetREJ,
+	}).WithProcessamento(mcpserver.ProcessamentoFromConfig(cfg))
+	mux.Handle("/mcp", mcp.HTTPHandler(cfg.InternalAPIKey))
 
 	port := os.Getenv("PORT")
 	if port == "" {

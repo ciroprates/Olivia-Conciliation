@@ -8,8 +8,12 @@ services:
       - .env
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /app/olivia-service-account-key.json
+      # Auditoria do disparo MCP em volume persistente: sem isso o log
+      # relativo morre a cada deploy/recriação do container.
+      MCP_AUDIT_LOG: /app/data/mcp-audit.log
     volumes:
       - ${GOOGLE_APPLICATION_CREDENTIALS}:/app/olivia-service-account-key.json:ro
+      - mcp_audit:/app/data
 
   frontend:
     build: ./frontend
@@ -100,6 +104,7 @@ services:
           cpus: '0.25'
 
 volumes:
+  mcp_audit:
   n8n_data:
   waha_sessions:
   waha_media:

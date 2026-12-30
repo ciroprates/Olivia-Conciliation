@@ -9,6 +9,7 @@ O problema: a cada importação do Pluggy chegam parcelas de cartão que precisa
 - [`CONTEXT.md`](CONTEXT.md) — glossário de domínio (Transação, HOM, DIF, ES, REJ, Conciliação…)
 - [`docs/adr/`](docs/adr/) — decisões de arquitetura (ADRs)
 - [`CLAUDE.md`](CLAUDE.md) — guia técnico do repositório (comandos, arquitetura, endpoints)
+- [`docs/mcp.md`](docs/mcp.md) — servidor MCP de conciliação para agentes (#74, fase 1: leitura)
 
 ## Stack
 
