@@ -3,7 +3,7 @@
 Expõe as operações de conciliação como tools MCP para um agente operar a
 rotina; o console fica como superfície de auditoria e revisão do ambíguo.
 
-## Estado: Fase 1 (leitura) entregue
+## Estado: Fase 1 (leitura) entregue; Fase 2 (escrita guardada) neste PR
 
 | Tool | Entrada | Saída |
 |---|---|---|
@@ -52,12 +52,45 @@ usa a confiança da rede Docker (quem autentica o browser em `/executions/` é
 o nginx). Evolução ligada à #31: com o webhook do Pluggy, o Processamento
 pode ser disparado por evento e a tool vira só o caminho manual.
 
-## Fase 2 (pendente, fora deste PR)
+## Fase 2 (escrita guardada) — opt-in
 
-`categorizar`, `conciliar` e `rejeitar` com `dry_run` por padrão,
-`confirmado: true` explícito com a lista exata de `IdParcela`, abort se o
-conjunto mudou entre proposta e confirmação, e log de auditoria append-only
-no backend. A issue #74 continua aberta até lá.
+As tools de escrita só são registradas com `MCP_ENABLE_ESCRITA=true`; sem a
+flag o servidor segue somente-leitura e elas nem aparecem em `tools/list`.
+
+| Tool | Efeito |
+|---|---|
+| `categorizar` | grava `Categoria` da pendência (na HOM, endereçada por `IdParcela`) |
+| `conciliar` | vincula a parcelada da DIF à candidata da ES **explicitamente identificada** (`id_parcela_candidata` ou `descricao_candidata`+`data_candidata`+`valor_candidata`, como devolvidos por `buscar_candidatas`), gravando o `IdParcela` nela |
+| `rejeitar` | move pendências da DIF para a REJ — individual (`ids`) ou em bloco por filtro (dono/banco/categoria/período/`tipo`) |
+| `importar_nao_recorrente` | move não-recorrentes da DIF para a ES — individual (`ids`) ou em bloco por filtro; é o caminho principal de zerar a DIF, cuja maior parte é transação avulsa, não parcela |
+
+Contrato comum de escrita:
+
+- **Dry-run por padrão**: sem `confirmado=true` a tool devolve só a
+  proposta — conjunto exato afetado (lista de `IdParcela`, amostra das
+  linhas), total, soma e soma por categoria — e um `propostaId`. Nada é
+  escrito nem auditado.
+- **Confirmação amarrada ao conjunto**: executar exige `confirmado=true` e
+  o `proposta_id` do dry-run. A proposta é recalculada na confirmação e o
+  hash comparado; se o conjunto mudou entre proposta e confirmação (linha
+  sumiu, valor ou categoria mudou), a escrita **aborta** e um novo dry-run
+  é necessário.
+- **Bloco exige regra**: `rejeitar`/`importar_nao_recorrente` sem `ids` e
+  sem nenhum filtro são recusados — "mover tudo" não é regra aprovada.
+  Linhas sem `IdParcela` não têm identidade estável: são contadas em
+  `ignoradasSemIdParcela` e nunca movidas. `IdParcela` duplicado no
+  conjunto aborta a proposta.
+- **`conciliar` nunca escolhe candidata**: sem identificação explícita, ou
+  com identificação que casa com zero/mais de uma candidata, a tool recusa.
+  "1 candidata" continua não sendo autorização de escrita (ver guardrails
+  da Fase 1) — quem escolhe é o usuário, caso a caso.
+- **Auditoria antes e depois** no mesmo log append-only do Processamento
+  (`MCP_AUDIT_LOG`, volume no compose): ação, detalhe, `propostaId`, total,
+  soma e a lista exata de `IdParcela`. Se o registro "antes" falhar, a
+  escrita aborta. Erro no meio de um bloco registra quantas linhas já
+  foram afetadas.
+- Nenhuma tool aceita `rowIndex`, nem como argumento extra; a saída também
+  não expõe índice de linha.
 
 ## Transportes
 

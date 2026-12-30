@@ -109,12 +109,14 @@ func main() {
 	// Mount protected routes with AuthMiddleware
 	mux.Handle("/api/", h.AuthMiddleware(protectedMux))
 
-	// Servidor MCP fase 1, somente leitura (#74). Autenticação própria por
+	// Servidor MCP (#74): leitura por padrão; Processamento e escrita da
+	// Fase 2 só com opt-in por ambiente. Autenticação própria por
 	// X-Internal-Api-Key (não o JWT de browser); sem INTERNAL_API_KEY o
 	// endpoint responde 503. Não expor no nginx: só rede Docker.
 	mcp := mcpserver.New(svc, map[string]string{
 		"HOM": cfg.SheetHOM, "DIF": cfg.SheetDIF, "ES": cfg.SheetES, "REJ": cfg.SheetREJ,
-	}).WithProcessamento(mcpserver.ProcessamentoFromConfig(cfg))
+	}).WithProcessamento(mcpserver.ProcessamentoFromConfig(cfg)).
+		WithEscrita(mcpserver.EscritaFromConfig(cfg, svc))
 	mux.Handle("/mcp", mcp.HTTPHandler(cfg.InternalAPIKey))
 
 	port := os.Getenv("PORT")

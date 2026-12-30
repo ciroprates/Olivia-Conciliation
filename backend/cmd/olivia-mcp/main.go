@@ -1,5 +1,6 @@
-// Comando olivia-mcp: servidor MCP de conciliação (fase 1, somente leitura,
-// issue #74) por stdio, para agente local (ex.: Claude Code na máquina do
+// Comando olivia-mcp: servidor MCP de conciliação (issue #74; leitura por
+// padrão, escrita da Fase 2 só com MCP_ENABLE_ESCRITA=true) por stdio, para
+// agente local (ex.: Claude Code na máquina do
 // Ciro). O transporte HTTP vive no backend principal, em /mcp.
 //
 // Uso: go run ./backend/cmd/olivia-mcp  (requer as mesmas env vars de
@@ -41,7 +42,8 @@ func main() {
 	svc := service.NewLogic(client, cfg)
 	server := mcpserver.New(svc, map[string]string{
 		"HOM": cfg.SheetHOM, "DIF": cfg.SheetDIF, "ES": cfg.SheetES, "REJ": cfg.SheetREJ,
-	}).WithProcessamento(mcpserver.ProcessamentoFromConfig(cfg))
+	}).WithProcessamento(mcpserver.ProcessamentoFromConfig(cfg)).
+		WithEscrita(mcpserver.EscritaFromConfig(cfg, svc))
 	if err := server.ServeStdio(os.Stdin, os.Stdout); err != nil {
 		log.Fatalf("stdio MCP encerrado com erro: %v", err)
 	}

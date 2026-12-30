@@ -23,8 +23,11 @@ type Config struct {
 	InternalAPIKey string
 	// Processamento via MCP (#74): opt-in, fora da Fase 1 somente-leitura.
 	MCPEnableProcessamento bool
-	OliviaAPIURL           string
-	MCPAuditLog            string
+	// Escrita via MCP (#74 Fase 2): opt-in; desligada, o servidor MCP é
+	// somente-leitura e as tools de escrita nem são registradas.
+	MCPEnableEscrita bool
+	OliviaAPIURL     string
+	MCPAuditLog      string
 }
 
 func FromEnv() Config {
@@ -42,6 +45,7 @@ func FromEnv() Config {
 		CookieSecure:           strings.ToLower(strings.TrimSpace(os.Getenv("COOKIE_SECURE"))) != "false",
 		InternalAPIKey:         os.Getenv("INTERNAL_API_KEY"),
 		MCPEnableProcessamento: strings.ToLower(strings.TrimSpace(os.Getenv("MCP_ENABLE_PROCESSAMENTO"))) == "true",
+		MCPEnableEscrita:       strings.ToLower(strings.TrimSpace(os.Getenv("MCP_ENABLE_ESCRITA"))) == "true",
 		OliviaAPIURL:           envOr("OLIVIA_API_URL", "http://olivia-api:8080"),
 		MCPAuditLog:            envOr("MCP_AUDIT_LOG", "mcp-audit.log"),
 	}
