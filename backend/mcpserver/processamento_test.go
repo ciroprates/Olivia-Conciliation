@@ -80,6 +80,36 @@ func TestDispararProcessamentoConfirmadoEAuditoria(t *testing.T) {
 	}
 }
 
+func TestDispararProcessamentoStartDatePosteriorRecusada(t *testing.T) {
+	chamadas := 0
+	api := fakeOliviaAPI(t, http.StatusAccepted, &chamadas)
+	defer api.Close()
+	s := newTestServer().WithProcessamento(&ProcessamentoClient{
+		BaseURL: api.URL, AuditPath: filepath.Join(t.TempDir(), "audit.log"), SheetHOM: "Homologação",
+	})
+	// Posterior ao padrão do console (2026-01-15): recusada mesmo confirmada,
+	// sem chamar a API — reescreveria a HOM só com o recorte.
+	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"disparar_processamento","arguments":{"confirmado":true,"start_date":"2026-06-01"}}}`)
+	raw, _ := json.Marshal(resp)
+	if !strings.Contains(string(raw), "isError") || !strings.Contains(string(raw), "start_date") || chamadas != 0 {
+		t.Errorf("start_date posterior deveria ser recusada sem chamar a API: chamadas=%d %s", chamadas, raw)
+	}
+	// Inválida também é recusada.
+	resp = call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"disparar_processamento","arguments":{"confirmado":true,"start_date":"01/06/2026"}}}`)
+	raw, _ = json.Marshal(resp)
+	if !strings.Contains(string(raw), "isError") || chamadas != 0 {
+		t.Errorf("start_date inválida deveria ser recusada: chamadas=%d %v", chamadas, resp)
+	}
+	// Igual ou anterior ao padrão: aceita (dry-run aqui).
+	for _, data := range []string{"2026-01-15", "2025-12-01"} {
+		resp = call(t, s, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"disparar_processamento","arguments":{"start_date":"`+data+`"}}}`)
+		raw, _ = json.Marshal(resp)
+		if !strings.Contains(string(raw), "dryRun") {
+			t.Errorf("start_date %s deveria ser aceita: %s", data, raw)
+		}
+	}
+}
+
 func TestDispararProcessamentoConflito409(t *testing.T) {
 	chamadas := 0
 	api := fakeOliviaAPI(t, http.StatusConflict, &chamadas)

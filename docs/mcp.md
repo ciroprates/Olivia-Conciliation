@@ -24,6 +24,11 @@ Guardrails da fase 1:
   < R$ 5,00); tolerância é filtro de candidata, não autoridade de escrita.
 - Par ambíguo (zero ou mais de uma candidata) vem marcado
   (`ambiguo`/`necessitaRevisao`) para revisão humana no console.
+- **"1 candidata" não é match único no nível da compra.** Candidata é só
+  mesmo dono/banco/conta com valor a menos de R$ 5,00, sem olhar lojista,
+  parcela nem data — duas compras distintas podem gerar uma única candidata
+  "errada". Contagem de candidatas nunca pode virar autorização de escrita
+  na Fase 2; match para escrita exige identidade no nível da compra.
 
 ## Processamento (trazer transações novas) — opt-in, fora da Fase 1
 
@@ -36,8 +41,12 @@ A Fase 1 acima é somente-leitura e é o padrão. Com
 | `status_processamento` | Consulta o status pelo `execution_id`. |
 
 Guardrails: cada disparo confirmado é registrado antes e depois num log de
-auditoria append-only (`MCP_AUDIT_LOG`, padrão `mcp-audit.log`); se a
-auditoria não puder ser escrita, o disparo é abortado. As credenciais do
+auditoria append-only (`MCP_AUDIT_LOG`); no compose ele aponta para
+`/app/data/mcp-audit.log`, num volume nomeado (`mcp_audit`), para a
+auditoria sobreviver a deploy/recriação do container; se a auditoria não
+puder ser escrita, o disparo é abortado. `start_date` posterior ao padrão
+do console (2026-01-15) é recusada com erro: reescreveria a HOM só com
+aquele recorte e linhas anteriores sairiam da DIF. As credenciais do
 Pluggy ficam no olivia-api e nunca são expostas ao agente; a chamada interna
 usa a confiança da rede Docker (quem autentica o browser em `/executions/` é
 o nginx). Evolução ligada à #31: com o webhook do Pluggy, o Processamento

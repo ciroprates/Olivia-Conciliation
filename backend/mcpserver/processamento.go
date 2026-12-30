@@ -65,11 +65,31 @@ type dispararArgs struct {
 	ExcludeCategories []string `json:"exclude_categories"`
 }
 
+// startDatePadrao espelha o console (frontend/constants.js) e é o teto
+// aceito: uma data posterior reescreveria a HOM só com aquele recorte e as
+// linhas anteriores sairiam da DIF até rodar de novo.
+const startDatePadrao = "2026-01-15"
+
+func (a dispararArgs) validarStartDate() error {
+	if a.StartDate == "" {
+		return nil
+	}
+	data, err := time.Parse("2006-01-02", a.StartDate)
+	if err != nil {
+		return fmt.Errorf("start_date inválida %q: use AAAA-MM-DD", a.StartDate)
+	}
+	limite, _ := time.Parse("2006-01-02", startDatePadrao)
+	if data.After(limite) {
+		return fmt.Errorf("start_date %s posterior ao padrão do console (%s) recusada: reescreveria a HOM só com esse recorte e linhas anteriores sairiam da DIF; use %s ou uma data anterior", a.StartDate, startDatePadrao, startDatePadrao)
+	}
+	return nil
+}
+
 // defaults espelham frontend/constants.js (DEFAULT_EXECUTION_OPTIONS/PAYLOAD).
 func (a dispararArgs) payload(sheetHOM string) map[string]interface{} {
 	startDate := a.StartDate
 	if startDate == "" {
-		startDate = "2026-01-15"
+		startDate = startDatePadrao
 	}
 	exclude := a.ExcludeCategories
 	if exclude == nil {
@@ -87,6 +107,9 @@ func (a dispararArgs) payload(sheetHOM string) map[string]interface{} {
 }
 
 func (c *ProcessamentoClient) disparar(args dispararArgs) (interface{}, error) {
+	if err := args.validarStartDate(); err != nil {
+		return nil, err
+	}
 	payload := args.payload(c.SheetHOM)
 	if !args.Confirmado {
 		return map[string]interface{}{
@@ -171,7 +194,7 @@ func processamentoToolDefinitions() []map[string]interface{} {
 				"type": "object",
 				"properties": map[string]interface{}{
 					"confirmado":         map[string]interface{}{"type": "boolean", "description": "Confirmação explícita do usuário para disparar; sem true, nada é disparado"},
-					"start_date":         map[string]interface{}{"type": "string", "description": "Data inicial da busca (AAAA-MM-DD); padrão igual ao do console"},
+					"start_date":         map[string]interface{}{"type": "string", "description": "Data inicial da busca (AAAA-MM-DD); padrão " + startDatePadrao + " igual ao do console; datas posteriores ao padrão são recusadas (reescreveriam a HOM só com o recorte)"},
 					"exclude_categories": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
 				},
 				"additionalProperties": false,
